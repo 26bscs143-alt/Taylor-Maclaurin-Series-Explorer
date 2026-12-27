@@ -251,6 +251,46 @@ if __name__ == "__main__":
         series_type="Maclaurin"
     )
 
+
+# Convergence Interval Calculation
+def calculate_convergence_interval(function_name, center, series_type):
+
+    if series_type == "Maclaurin":
+        center = 0
+
+    if function_name == "log(1+x)":
+
+        if center <= -1:
+            raise ValueError(
+                "For log(1+x), center must be greater than -1"
+            )
+
+        return {
+            "left": -1,
+            "right": 2 * center + 1,
+            "left_inclusive": False,
+            "right_inclusive": True
+        }
+
+    elif function_name == "1/(1-x)":
+
+        if center == 1:
+            raise ValueError(
+                "1/(1-x) is undefined at expansion center x = 1"
+            )
+
+        radius = abs(1 - center)
+
+        return {
+            "left": center - radius,
+            "right": center + radius,
+            "left_inclusive": False,
+            "right_inclusive": False
+        }
+
+    return None
+    
+
     print("Original Function:", result["function"])
     print("Series Type:", result["type"])
     print("Polynomial:", result["polynomial"])
