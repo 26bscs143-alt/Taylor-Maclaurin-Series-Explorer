@@ -3,7 +3,8 @@ import streamlit as st
 from math_engine import (
     calculate_series,
     get_expansion_steps,
-    calculate_remainder_analysis
+    calculate_remainder_analysis,
+    calculate_convergence_interval
 )
 from error_analysis import compare_values, compare_degrees
 
@@ -11,7 +12,8 @@ from visualization import (
     create_comparison_plot,
     create_error_plot,
     create_degree_comparison_plot,
-    create_performance_plot
+    create_performance_plot,
+    create_term_animation_plot
 )
 
 from performance_analysis import (
@@ -120,6 +122,17 @@ p, label, .stCaption {
     box-shadow: 0 5px 20px rgba(14, 165, 233, 0.3);
     border-color: #7dd3fc;
 }
+
+/* Plotly Animation Button Hover Fix */
+.updatemenu-button:hover rect {
+    fill: #2563eb !important;
+    stroke: #38bdf8 !important;
+}
+
+.updatemenu-button:hover text {
+    fill: #ffffff !important;
+}
+
 
 /* Section separators */
 hr {
@@ -442,24 +455,44 @@ st.markdown("""
 
 
 # Sidebar Settings
-with st.sidebar.form("simulation_settings"):
 
-    st.title("Simulation Settings")
+st.sidebar.title("Simulation Settings")
+
+series_type = st.sidebar.selectbox(
+    "Series Type",
+    ["Maclaurin", "Taylor"]
+)
+
+if series_type == "Maclaurin":
+    center = 0.0
+
+    st.sidebar.number_input(
+        "Expansion Center",
+        value=0.0,
+        disabled=True
+    )
+
+else:
+    center = st.sidebar.slider(
+        "Expansion Center",
+        min_value=-10.0,
+        max_value=10.0,
+        value=0.0,
+        step=0.1
+    )
+
+with st.sidebar.form("simulation_settings"):
 
     function_name = st.selectbox(
         "Select Function",
-        ["sin(x)", "cos(x)", "exp(x)", "log(1+x)", "sqrt(1+x)"]
-    )
-
-    series_type = st.selectbox(
-        "Series Type",
-        ["Maclaurin", "Taylor"]
-    )
-
-    center = st.number_input(
-        "Expansion Center",
-        value=0.0,
-        step=0.5
+        [
+            "sin(x)",
+            "cos(x)",
+            "exp(x)",
+            "log(1+x)",
+            "sqrt(1+x)",
+            "1/(1-x)"
+        ]
     )
 
     degree = st.slider(
@@ -481,10 +514,6 @@ with st.sidebar.form("simulation_settings"):
         use_container_width=True
     )
 
-if series_type == "Maclaurin":
-    center = 0.0
-
-
 # Generate Approximation
 if generate:
 
@@ -496,8 +525,14 @@ if generate:
             series_type
         )
 
+        result["function_name"] = function_name
+
         st.session_state["result"] = result
         st.session_state["x_value"] = x_value
+        st.session_state["scroll_to_results"] = True
+        st.session_state["scroll_counter"] = (
+            st.session_state.get("scroll_counter", 0) + 1
+)
 
     except Exception as error:
         st.error(f"Calculation failed: {error}")
@@ -506,6 +541,43 @@ if generate:
 # Display Results
 if "result" in st.session_state:
     
+    # Auto Scroll Target
+    st.markdown(
+        '<div id="results-anchor"></div>',
+        unsafe_allow_html=True
+    )    
+    
+# Automatic Scroll to New Results
+    if st.session_state.get("scroll_to_results", False):
+
+        scroll_id = st.session_state.get("scroll_counter", 0)
+
+        st.components.v1.html(
+            f"""
+            <script>
+                const scrollId = {scroll_id};
+
+                setTimeout(function() {{
+
+                    const target =
+                        window.parent.document.getElementById(
+                            "results-anchor"
+                        );
+
+                    if (target) {{
+                        target.scrollIntoView({{
+                            behavior: "smooth",
+                            block: "start"
+                        }});
+                    }}
+
+                }}, 600);
+            </script>
+            """,
+            height=0
+        )
+
+        st.session_state["scroll_to_results"] = False
     
 
     result = st.session_state["result"]
@@ -537,9 +609,45 @@ if "result" in st.session_state:
         f"P(x) = {sp.latex(result['polynomial'])}"
     )
 
+    
+        # Convergence Interval Analysis
+    if result["function_name"] in ["log(1+x)", "1/(1-x)"]:
+
+        st.divider()
+        st.subheader("Convergence Interval Analysis")
+
+        try:
+            interval = calculate_convergence_interval(
+                result["function_name"],
+                result["center"],
+                result["type"]
+            )
+
+            left_bracket = (
+                "[" if interval["left_inclusive"] else "("
+            )
+
+            right_bracket = (
+                "]" if interval["right_inclusive"] else ")"
+            )
+
+            st.markdown("**Convergence Interval**")
+
+            st.latex(
+                rf"{left_bracket}{interval['left']}, "
+                rf"{interval['right']}{right_bracket}"
+            )
+
+            st.caption(
+                "The interval shows where the selected Taylor or "
+                "Maclaurin series converges."
+            )
+
+        except Exception as error:
+            st.warning(f"Convergence analysis unavailable: {error}")
 
 
-        # Function Comparison
+    # Function Comparison
     st.subheader("Function Comparison")
 
     figure = create_comparison_plot(
@@ -549,6 +657,9 @@ if "result" in st.session_state:
     )
 
     st.plotly_chart(figure, use_container_width=True)
+    
+    
+    
 
 
     # Approximation Error Graph
@@ -612,17 +723,44 @@ if "result" in st.session_state:
     except Exception as error:
         st.warning(f"Error calculation unavailable: {error}")
 
-
-    
-    # Step-by-Step Series Expansion
+        # Step-by-Step Series Expansion
     st.divider()
 
     st.subheader("Step-by-Step Series Expansion")
 
     expansion_steps = get_expansion_steps(
-    result["polynomial"]
+    result["polynomial"],
+    result["center"]
 )
 
+    # Term-by-Term Approximation
+    st.divider()
+
+    st.subheader("Term-by-Term Approximation")
+
+    for step in expansion_steps:
+        st.markdown(f"**Expansion Step {step['Step']}**")
+        st.latex(
+            f"P_{step['Step']}(x) = {sp.latex(step['Polynomial'])}"
+        )
+
+    # Animated Term-by-Term Graph
+    st.divider()
+
+    st.subheader("Interactive Term-by-Term Animation")
+
+    animation_figure = create_term_animation_plot(
+        result["function"],
+        expansion_steps,
+        result["center"]
+    )
+
+    st.plotly_chart(
+        animation_figure,
+        use_container_width=True
+    )
+
+    # Original Step-by-Step Term Display
     for step in expansion_steps:
         st.markdown(
             f"""
@@ -636,7 +774,6 @@ if "result" in st.session_state:
         )
 
         st.latex(step["Term"])
-
 
         # Taylor Remainder and Error Bound Analysis
     st.divider()
